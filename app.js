@@ -1232,6 +1232,25 @@ const App = {
     } catch (_) { return 0; }
   },
 
+  // ★v3.10.18: EU の 150€ 判定に使う販売価格 = 注文の合計(同じ注文 ID の行の G 列合計・キャンセル行は除く)。
+  //   同梱で注文が複数あるときは、いちばん小さい注文の合計(1 件でも 150€ 以下の注文があれば、その荷物は DDP 必須の扱いのまま)。
+  //   取れなければ行の価格(従来どおり)
+  _orderTotalUsd(order) {
+    try {
+      if (!order) return 0;
+      const own = parseFloat(order.itemPrice) || 0;
+      const all = Array.isArray(this.state.orders) ? this.state.orders : [];
+      const rows = all.filter(x => x && !x.cancelledAt && (
+        x.orderId === order.orderId || (order.doukonGroupId && x.doukonGroupId === order.doukonGroupId)));
+      if (!rows.length) return own;
+      const totals = {};
+      rows.forEach(x => { totals[x.orderId] = (totals[x.orderId] || 0) + (parseFloat(x.itemPrice) || 0); });
+      const vals = Object.keys(totals).map(k => totals[k]).filter(v => v > 0);
+      if (!vals.length) return own;
+      return Math.round(Math.min.apply(null, vals) * 100) / 100;
+    } catch (_) { return order ? (parseFloat(order.itemPrice) || 0) : 0; }
+  },
+
   // ★EU v2 (S3): 候補の euBreakdown(model='v2')から関税行の表示文言を作る。v1・内訳なしは null(表示は従来どおり)
   //   ★段階C Zonos EU: zonosBreakdown(model='zonos')があれば Zonos 内訳を同じ場所に出す
   //   line = 「EU関税 €3×n + 手数料 €2×n（+OC手数料2.1%）= ¥x」(>€150 は関税なし・11/1前は手数料なし)
@@ -1313,6 +1332,7 @@ const App = {
       widthCm: widthCm,
       heightCm: heightCm,
       itemPriceUSD: order ? order.itemPrice : 0,
+      orderTotalUSD: order ? this._orderTotalUsd(order) : 0, // ★v3.10.18: 注文の合計(EU の 150€ 判定用。明細が複数ある注文は 1 行の価格では判定しない)
       tariffRate: order ? order.tariffRate : 0,
       declLines: this._euDeclLines(order), // ★EU v2: 申告行数(同梱は異なるASIN数・取れなければ1)
       ioss: order ? (order.ioss || '') : '', // ★段階C Zonos EU: 注文行の IOSS 列(空なら Zonos EU 対象外)

@@ -257,11 +257,21 @@ const Calculator = {
     if (input && Array.isArray(input.items) && input.items.length > 0) return input.items.length;
     return 1;
   },
+  // ★v3.10.18: EU の 150€ 判定に使う販売価格(USD) = 注文の合計(input.orderTotalUSD・app.js が付与)。無ければ従来どおり 1 行の価格。
+  //   2026-11-23 BE 宛て 9 明細の注文(合計 $438.40・1 行 $41〜56)が 1 行の価格で「150€以下」と判定され、
+  //   ePacketライト(DDU)が候補から外れ、SpeedPAK の関税見積も 150€ 以下の扱いで 9 行分かかっていた。
+  _euPriceUSD(input) {
+    if (!input) return 0;
+    const t = Number(input.orderTotalUSD);
+    if (t > 0) return t;
+    return input.itemPriceUSD > 0 ? Number(input.itemPriceUSD) : 0;
+  },
   // v2の構成要素(EUR)。pddp は郵便DDPのときだけ呼び出し側で加算する
   _euV2Parts(code, input) {
     const conf = this._euFeeConf();
     const lines = this._declLines(input);
-    const priceEUR = (input && input.itemPriceUSD > 0) ? input.itemPriceUSD * conf.usdJpy / conf.eurJpy : 0;
+    const pUSD = this._euPriceUSD(input); // ★v3.10.18: 注文の合計で判定
+    const priceEUR = pUSD > 0 ? pUSD * conf.usdJpy / conf.eurJpy : 0;
     const le = priceEUR <= conf.thresholdEUR; // 価格不明(0)は≤€150とみなす(v1のePacket除外と同じ保守側)
     const dutyEUR = le ? conf.dutyEUR * lines : 0; // >€150 の実関税は v2 では 0(DDU想定・要判断)
     const handlingEUR = (this._todayYmd(input) >= conf.handlingStart) ? conf.handlingEUR * lines : 0;
@@ -488,7 +498,7 @@ const Calculator = {
     // ★EU関税DDP(10/1〜): 150€以下(価格不明含む)はDDPラベル必須のため日本郵便は使えない
     if (!zonosEu && this._euDdpActive(country.code, input)) {
       const conf = this._euDdpConf();
-      const p = input.itemPriceUSD;
+      const p = this._euPriceUSD(input); // ★v3.10.18: 注文の合計で判定(以前は 1 行の価格)
       if (!(p > conf.thresholdUSD)) {
         // ★v3.10.16: 以前は Zonos DDP で出せた国(DK/EE/FI)は、休止中であることを理由に出す
         const susp = this.ZONOS_EU_SUSPENDED && this.ZONOS_EU_SUSPENDED[country.code];
