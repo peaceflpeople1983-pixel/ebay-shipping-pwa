@@ -1,5 +1,6 @@
 /**
  * Service Worker - 静的ファイルのオフラインキャッシュ
+ * v3-10-20: 1 注文に複数の明細がある束の見込みの見出しを「同梱 1 件の合計」→「この注文の合計」に (app.js)
  * v3-10-19: ★ P50: 注文カードとピックアップシートの「仕入」の下に SellerPilot の見込み送料・見込み利益 (GAS sp_quote.gs の sp* を表示するだけ・app.js, style.css)
  * v3-10-10: ★ Economy の注文で ePacketライトが最小サイズ未満で外れたとき「あと何cmで使える・測り直すといくら安い」ヒントを提案結果の上に表示 /
  *            Economy の注文では DHL/FedEx をゴールドにせず、DHL/FedEx のカードを押したら差額つきの確認ポップアップ (calculator.js 純関数追加・app.js, style.css)
@@ -31,7 +32,7 @@
  * v3-18-15-z20: Phase B 発送済(FULFILLED)/キャンセル済 表示 + 手動「発送済にする」
  * v3-18-15-z19: 注文取得リカバリ機能 + ヘッダー縦積み是正
  */
-const CACHE_NAME = 'ebay-ship-v3-10-19'; // v3.10.19: P50 — 注文カードとピックアップシートの「仕入」の下に SellerPilot の見込み送料・見込み利益(同梱は代表に束の合計を 1 回・値が無ければ従来どおり) (app.js, style.css・GAS sp_quote.gs)
+const CACHE_NAME = 'ebay-ship-v3-10-20'; // v3.10.20: 1 注文の束の見出しを「この注文の合計」に (app.js) // v3.10.19: P50 — 注文カードとピックアップシートの「仕入」の下に SellerPilot の見込み送料・見込み利益(同梱は代表に束の合計を 1 回・値が無ければ従来どおり) (app.js, style.css・GAS sp_quote.gs)
 // (旧) const CACHE_NAME = 'ebay-ship-v3-10-18'; // v3.10.18: EU の 150€ 判定を 1 行の価格ではなく注文の合計で行う(明細が複数ある 150€ 超の注文で ePacketライト(DDU)が候補から外れ、SpeedPAK の関税見積が高く出ていた) (calculator.js, app.js)
 // (旧) const CACHE_NAME = 'ebay-ship-v3-10-17'; // v3.10.17: 同梱の申告合計(仕入値の合計)が 150€ を超える EU 宛ては日本郵便+Zonos DDP を候補から外し「【150€超】」を表示 (calculator.js, app.js)。GAS zonos_api.gs は発行前に見積で確認
 // (旧) const CACHE_NAME = 'ebay-ship-v3-10-16'; // v3.10.16: 日本郵便+Zonos DDP の対象から DK・EE・FI を休止(Zonos 側が 11/21 に DDP 受付停止)。候補外(理由)に「【Zonos休止中】」を表示 (calculator.js, zonos.js・GAS zonos_integration.gs)

@@ -369,7 +369,8 @@ const SpQuoteUi = {
     const lines = [];
     if (ship != null) lines.push(this.shipText(ship, carrier));
     if (profit != null) lines.push(this.profitText(profit));
-    lines[0] = '同梱 ' + spIds.length + ' 件の合計: ' + lines[0];
+    // 束が 1 注文だけ (1 注文に複数の明細) のときは「同梱 1 件」と言わず「この注文の合計」(2026-12-04)
+    lines[0] = (spIds.length === 1 ? 'この注文の合計: ' : '同梱 ' + spIds.length + ' 件の合計: ') + lines[0];
     return { kind: 'bundle', count: spIds.length, ship: ship, carrier: carrier, profit: profit, lines: lines };
   },
   // カード: 「仕入」の下に 1〜2 行
