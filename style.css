@@ -703,6 +703,15 @@ button.scan-pill:active { background: rgba(255,255,255,0.28); }
 }
 .order-amazon-cost .cost-icon { font-size: 14px; }
 
+/* ★ P50 (2026-12-03): SellerPilot の見込み送料・見込み利益(カード・「仕入」の下) */
+.order-sp-quote {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e2a4a;
+  line-height: 1.4;
+}
+
 .cpass-package .pkg-icon {
   font-size: 14px;
 }
@@ -1246,6 +1255,17 @@ button.scan-pill:active { background: rgba(255,255,255,0.28); }
   margin-top: 2px;
 }
 .pp-amazon-cost.none { font-weight: 600; color: #888; }
+/* ★ P50 (2026-12-03): SellerPilot の見込み送料・見込み利益(印刷・「仕入」のすぐ下に 1 行・黒字のみ・148.5mm に収めるため折り返さない) */
+.pp-sp-quote {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #000;
+  margin-top: 1px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .pp-cpass {
   background: white;

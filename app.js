@@ -297,6 +297,96 @@ const MercariTrackUi = {
 };
 window.MercariTrackUi = MercariTrackUi;
 
+// ★ 2026-12-03 P50: SellerPilot の見込み送料・見込み利益 (GAS sp_quote.gs・指示書 ebay KPI/docs/sp_quote/指示書_P50_PWAに見込み送料と利益_v1.md §5)
+//   getOrders / getPrintData の各行の spStatus / spProfit / spShip / spShipCarrier / spBundleOrderIds / spBundleProfit /
+//   spBundleShip / spBundleShipCarrier から、カードとピックアップシートの「仕入」の下に足す行を作る純関数。
+//   値は SellerPilot の見積もりをそのまま出す (ここで計算し直さない)。GAS が古く項目が無い行・値が無い行は何も足さない。
+//   同梱は PWA の同梱グループの注文番号の集合と spBundleOrderIds の集合が完全に一致するときだけ、代表の行に束の合計を 1 回。
+const SpQuoteUi = {
+  esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+  // 円の整数 or null (null・空・数でないものは null)
+  num(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'string' && v.trim() === '') return null;
+    const n = Number(v);
+    return isFinite(n) ? Math.round(n) : null;
+  },
+  // 1234 → '¥1,234' (符号なし・3 桁区切り)
+  yen(n) {
+    return '¥' + String(Math.abs(Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  },
+  // 利益の符号: 正 '+¥1,400' / 負 '−¥787' (U+2212) / 0 '¥0'
+  signedYen(n) {
+    const v = Math.round(Number(n) || 0);
+    return (v > 0 ? '+' : v < 0 ? '−' : '') + this.yen(v);
+  },
+  shipText(ship, carrier) {
+    const c = String(carrier == null ? '' : carrier).trim();
+    return '送料見込 ' + this.yen(ship) + (c ? '（' + c + '）' : '');
+  },
+  profitText(p) { return '見込み利益 ' + this.signedYen(p); },
+  // 注文番号の集合 (重複なし・昇順の配列)。配列 or ',' 区切り
+  idSet(v) {
+    const arr = Array.isArray(v) ? v : String(v == null ? '' : v).split(',');
+    const seen = {};
+    const out = [];
+    arr.forEach(x => { const s = String(x == null ? '' : x).trim(); if (s && !seen[s]) { seen[s] = true; out.push(s); } });
+    return out.sort();
+  },
+  /**
+   * 表示の判定 (カードと印刷の両方で使う)
+   * @param {object} o 行
+   * @param {Array|null} members PWA がこの行を同梱グループとして扱っているときのグループの行 (自分も含む)。同梱でなければ null
+   * @return {null | {kind:'single'|'bundle', count:number, ship:number|null, carrier:string, profit:number|null, lines:string[]}}
+   *   lines: カードの行 (1〜2 行)。印刷はこれを全角スペースでつないだ 1 行
+   */
+  view(o, members) {
+    if (!o || typeof o.spStatus !== 'string' || !o.spStatus) return null;
+    const isGroup = Array.isArray(members) && members.length > 0;
+    if (!isGroup) {
+      if (o.spStatus !== 'ok') return null;
+      const ship = this.num(o.spShip), profit = this.num(o.spProfit);
+      if (ship == null && profit == null) return null;
+      const carrier = String(o.spShipCarrier || '').trim();
+      const lines = [];
+      if (ship != null) lines.push(this.shipText(ship, carrier));
+      if (profit != null) lines.push(this.profitText(profit));
+      return { kind: 'single', count: 1, ship: ship, carrier: carrier, profit: profit, lines: lines };
+    }
+    // 同梱: 代表 (role=lead の最初の行・無ければ先頭) にだけ出す
+    const lead = members.find(x => x && String(x.doukonRole || '') === 'lead') || members.find(x => !!x);
+    const isLead = !!lead && (lead === o ||
+      (String(lead.orderId || '') === String(o.orderId || '') && String(lead.lineItemId || '') === String(o.lineItemId || '')));
+    if (!isLead) return null;
+    const pwaIds = this.idSet(members.filter(x => !!x).map(x => x.orderId));
+    const spIds = this.idSet(o.spBundleOrderIds);
+    if (!spIds.length || pwaIds.length !== spIds.length || pwaIds.some((id, i) => id !== spIds[i])) return null;
+    const ship = this.num(o.spBundleShip), profit = this.num(o.spBundleProfit);
+    if (ship == null && profit == null) return null;
+    const carrier = String(o.spBundleShipCarrier || '').trim();
+    const lines = [];
+    if (ship != null) lines.push(this.shipText(ship, carrier));
+    if (profit != null) lines.push(this.profitText(profit));
+    lines[0] = '同梱 ' + spIds.length + ' 件の合計: ' + lines[0];
+    return { kind: 'bundle', count: spIds.length, ship: ship, carrier: carrier, profit: profit, lines: lines };
+  },
+  // カード: 「仕入」の下に 1〜2 行
+  cardHtml(o, members) {
+    const v = this.view(o, members);
+    if (!v) return '';
+    return '<div class="order-sp-quote">' + v.lines.map(l => '<div class="sp-quote-line">' + this.esc(l) + '</div>').join('') + '</div>';
+  },
+  // ピックアップシート: 「仕入」のすぐ下に 1 行 (黒字のみ)
+  printHtml(o, members) {
+    const v = this.view(o, members);
+    if (!v) return '';
+    return '<div class="pp-sp-quote">' + this.esc(v.lines.join('　')) + '</div>';
+  }
+};
+window.SpQuoteUi = SpQuoteUi;
+
 const App = {
   state: {
     masterData: null,
@@ -1008,6 +1098,7 @@ const App = {
           ${(window.TrackingScan && window.TrackingScan.isTrackingTargetOrder) ? window.TrackingScan.buildTrackingButton(o) : ''}
           ${this.renderCpassInfo(o.cpass, o)}
           ${this.renderAmazonCost(o)}
+          ${this.renderSpQuote(o)}
           ${dk.breakdownHtml}
         </div>
       </div>`;
@@ -2478,6 +2569,37 @@ const App = {
   },
 
   /**
+   * ★ P50 (2026-12-03): SellerPilot の見込み送料・見込み利益をカードの「仕入」の下に (SpQuoteUi.cardHtml)。
+   *   値が無い・GAS が古いときは '' (今までと同じ表示)。
+   */
+  renderSpQuote(o) {
+    try {
+      return SpQuoteUi.cardHtml(o, this._spQuoteMembers(o, null));
+    } catch (e) {
+      try { console.warn('renderSpQuote failed:', e); } catch (_) {}
+      return '';
+    }
+  },
+
+  /**
+   * ★ P50: この行を PWA が同梱グループとして扱っているときのグループの行 (自分も含む)。同梱でなければ null。
+   *   - doukonGroupId あり: 印刷では printMembers (ピックアップシートの内訳と同じ行)、無ければ一覧の同じグループの行
+   *   - doukonGroupId なし: 一覧に同じ注文番号の行が 2 つ以上 (複数明細) ならそれらの行 (印刷の P1LOCAL と同じ扱い)
+   */
+  _spQuoteMembers(o, printMembers) {
+    if (!o) return null;
+    const list = Array.isArray(this.state.orders) ? this.state.orders : [];
+    if (o.doukonGroupId) {
+      const gid = String(o.doukonGroupId);
+      if (printMembers && Array.isArray(printMembers[gid]) && printMembers[gid].length) return printMembers[gid].slice();
+      const m = list.filter(x => x && String(x.doukonGroupId || '') === gid);
+      return m.length ? m : [o];
+    }
+    const same = list.filter(x => x && String(x.orderId || '') === String(o.orderId || ''));
+    return same.length > 1 ? same : null;
+  },
+
+  /**
    * v3.15: CPaSS バナーを表示/更新
    * - Inbox に取込待ちあり → 青いバナー + [取込実行] ボタン
    * - CPaSS 未取込あり → 黄色いバナー (情報のみ)
@@ -2949,6 +3071,16 @@ const App = {
     }
   },
 
+  // ★ P50 (2026-12-03): ピックアップシートの「仕入」のすぐ下の 1 行 (SpQuoteUi.printHtml・同梱は代表シートだけ)。値が無ければ ''
+  _spQuotePrintHtml(o) {
+    try {
+      return SpQuoteUi.printHtml(o, this._spQuoteMembers(o, this.state.printGroupMembers || null));
+    } catch (e) {
+      try { console.warn('_spQuotePrintHtml failed:', e); } catch (_) {}
+      return '';
+    }
+  },
+
   _renderPrintPage(o, orderIdx, total, dateStr, positionClass) {
     const orderId = escapeHtml(o.orderId || '');
     const account = escapeHtml(o.account || '');
@@ -3006,7 +3138,8 @@ const App = {
     const amazonBlock = (amazonTitle
       ? '<div class="pp-amazon-text">' + amazonTitle + '</div><div class="pp-amazon-asin">\u{1F6D2} ' + (isMercariKey ? escapeHtml(String(o.asin).toLowerCase()) : asin) + '</div>'
       : '<div class="pp-amazon-text" style="color:#666;">(' + (asin ? keyLabel + ' / 未取得' : '未取込') + ')</div>')
-      + costHtml;
+      + costHtml
+      + this._spQuotePrintHtml(o);
 
     const posCls = positionClass ? (' ' + positionClass) : '';
 
